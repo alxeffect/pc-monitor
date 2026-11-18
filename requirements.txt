@@ -1,3 +1,4 @@
 psutil
 PySide6
 matplotlib
+cryptography
