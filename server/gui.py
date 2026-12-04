@@ -1,4 +1,5 @@
 import sys
+import time
 
 from PySide6.QtGui import QColor
 from PySide6.QtCore import Qt, QTimer
@@ -6,6 +7,8 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QHeaderView, QLabel,
     QMainWindow, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
 
 COMPUTER_COLUMNS = ["Status", "Komputer", "System", "CPU %", "RAM %", "Dysk %",
                     "Pobieranie KB/s", "Wysyłanie KB/s", "Temp °C"]
@@ -29,6 +32,38 @@ def make_table(columns):
     return table
 
 
+class Charts(FigureCanvasQTAgg):
+    """Dwa wykresy obok siebie: CPU/RAM oraz sieć, z ostatnich ok. 5 minut."""
+
+    def __init__(self):
+        figure = Figure(figsize=(8, 3), tight_layout=True)
+        super().__init__(figure)
+        self.ax_load = figure.add_subplot(1, 2, 1)
+        self.ax_net = figure.add_subplot(1, 2, 2)
+
+    def show_history(self, history):
+        now = time.time()
+        x = [p[0] - now for p in history]
+
+        self.ax_load.clear()
+        self.ax_load.set_title("CPU i RAM [%]")
+        self.ax_load.set_ylim(0, 100)
+        self.ax_load.set_xlabel("sekundy temu")
+        self.ax_load.plot(x, [p[1] for p in history], label="CPU")
+        self.ax_load.plot(x, [p[2] for p in history], label="RAM")
+
+        self.ax_net.clear()
+        self.ax_net.set_title("Sieć [KB/s]")
+        self.ax_net.set_xlabel("sekundy temu")
+        self.ax_net.plot(x, [p[3] for p in history], label="Pobieranie")
+        self.ax_net.plot(x, [p[4] for p in history], label="Wysyłanie")
+
+        if history:
+            self.ax_load.legend(loc="upper left")
+            self.ax_net.legend(loc="upper left")
+        self.draw()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, registry):
         super().__init__()
@@ -37,7 +72,7 @@ class MainWindow(QMainWindow):
         self.selected = None
 
         self.setWindowTitle("pc-monitor - serwer")
-        self.resize(1100, 750)
+        self.resize(1100, 900)
 
         self.computers = make_table(COMPUTER_COLUMNS)
         self.computers.itemSelectionChanged.connect(self.on_select)
@@ -47,11 +82,13 @@ class MainWindow(QMainWindow):
         self.details.setWordWrap(True)
 
         self.processes = make_table(PROCESS_COLUMNS)
+        self.charts = Charts()
 
         layout = QVBoxLayout()
         layout.addWidget(QLabel("Komputery"))
         layout.addWidget(self.computers, 1)
         layout.addWidget(self.details)
+        layout.addWidget(self.charts, 2)
         layout.addWidget(QLabel("Procesy (50 największych wg pamięci)"))
         layout.addWidget(self.processes, 2)
         central = QWidget()
@@ -60,7 +97,7 @@ class MainWindow(QMainWindow):
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
-        self.timer.start(1000)  # odświeżanie co 1 s
+        self.timer.start(1000)
         self.refresh()
 
     def refresh(self):
@@ -99,6 +136,7 @@ class MainWindow(QMainWindow):
         if agent is None:
             self.details.setText("Wybierz komputer z listy.")
             self.processes.setRowCount(0)
+            self.charts.show_history([])
             return
 
         d = agent["data"]
@@ -117,6 +155,7 @@ class MainWindow(QMainWindow):
         for row, p in enumerate(procs):
             for col, value in enumerate([p["pid"], p["name"], p["memory_mb"]]):
                 self.processes.setItem(row, col, QTableWidgetItem(str(value)))
+        self.charts.show_history(self.registry.history(self.selected))
 
 
 def run_gui(registry):
