@@ -7,9 +7,10 @@ import time
 
 from common.protocol import PORT, recv_message, send_message
 from server.state import AgentRegistry
+from server.storage import CsvWriter
 
 
-def handle_client(raw_conn, addr, context, password, registry):
+def handle_client(raw_conn, addr, context, password, registry, writer):
     """Obsługuje jednego agenta: TLS, logowanie, potem odbiór danych."""
     print(f"[+] Połączono: {addr[0]}")
     try:
@@ -34,8 +35,9 @@ def handle_client(raw_conn, addr, context, password, registry):
         while True:
             msg = recv_message(reader)
             if msg is None:
-                break  # agent się rozłączył
+                break
             registry.update(msg["data"])
+            writer.save(msg["data"])
     except (OSError, ValueError, KeyError):
         pass
     finally:
@@ -71,6 +73,7 @@ def main():
         return
 
     registry = AgentRegistry()
+    writer = CsvWriter()
     threading.Thread(target=print_status, args=(registry,), daemon=True).start()
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
@@ -87,7 +90,7 @@ def main():
                     continue
                 threading.Thread(
                     target=handle_client,
-                    args=(conn, addr, context, args.password, registry),
+                    args=(conn, addr, context, args.password, registry, writer),
                     daemon=True,
                 ).start()
         except KeyboardInterrupt:
