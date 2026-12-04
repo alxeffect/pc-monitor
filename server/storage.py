@@ -4,7 +4,7 @@ import time
 
 DATA_DIR = "data"
 SAVE_EVERY_S = 10
-HEADER = ["time", "cpu_percent", "ram_percent", "disk_percent", "temperature"]
+HEADER = ["time", "cpu_percent", "ram_percent", "disk_percent", "net_down_kbs", "net_up_kbs", "temperature"]
 
 
 class CsvWriter:
@@ -25,8 +25,8 @@ class CsvWriter:
         path = os.path.join(DATA_DIR, f"{safe_name}.csv")
         is_new = not os.path.exists(path)
 
-        disks = data["disks"]
-        disk_percent = max((d["percent"] for d in disks), default="")
+        disk = data["system_disk_percent"]
+        disk_percent = disk if disk is not None else ""
         temp = data["temperature"] if data["temperature"] is not None else ""
 
         with open(path, "a", newline="", encoding="utf-8") as f:
@@ -38,5 +38,7 @@ class CsvWriter:
                 data["cpu_percent"],
                 data["ram_percent"],
                 disk_percent,
+                data["net_down_kbs"],
+                data["net_up_kbs"],
                 temp,
             ])

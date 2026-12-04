@@ -1,3 +1,4 @@
+import os
 import platform
 import socket
 import time
@@ -39,7 +40,7 @@ def get_disks():
         try:
             usage = psutil.disk_usage(part.mountpoint)
         except OSError:
-            continue  # np. pusta stacja CD/DVD
+            continue
         disks.append({
             "name": part.mountpoint,
             "total_gb": round(usage.total / 1024**3, 1),
@@ -47,6 +48,18 @@ def get_disks():
             "percent": usage.percent,
         })
     return disks
+
+
+def get_system_disk_percent():
+    """Zajętość dysku systemowego w % (C: na Windowsie, / na macOS i Linuxie)."""
+    if platform.system() == "Windows":
+        path = os.environ.get("SystemDrive", "C:") + "\\"
+    else:
+        path = "/"
+    try:
+        return psutil.disk_usage(path).percent
+    except OSError:
+        return None
 
 
 def get_processes(limit=50):
@@ -68,17 +81,29 @@ def get_processes(limit=50):
 def collect_stats():
     """Zbiera wszystkie dane o komputerze w jeden słownik."""
     ram = psutil.virtual_memory()
+
+    net_before = psutil.net_io_counters()
+    start = time.monotonic()
+    cpu = psutil.cpu_percent(interval=1)
+    elapsed = time.monotonic() - start
+    net_after = psutil.net_io_counters()
+    down = (net_after.bytes_recv - net_before.bytes_recv) / 1024 / elapsed
+    up = (net_after.bytes_sent - net_before.bytes_sent) / 1024 / elapsed
+
     return {
         "hostname": socket.gethostname(),
         "os": f"{platform.system()} {platform.release()}",
         "ip": get_local_ip(),
         "uptime_s": int(time.time() - psutil.boot_time()),
-        "cpu_percent": psutil.cpu_percent(interval=1),
+        "cpu_percent": cpu,
         "cpu_cores": psutil.cpu_count(),
         "ram_total_gb": round(ram.total / 1024**3, 1),
         "ram_used_gb": round(ram.used / 1024**3, 1),
         "ram_percent": ram.percent,
         "temperature": get_temperature(),
+        "system_disk_percent": get_system_disk_percent(),
+        "net_down_kbs": round(down, 1),
+        "net_up_kbs": round(up, 1),
         "disks": get_disks(),
         "processes": get_processes(),
     }
