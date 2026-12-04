@@ -3,12 +3,14 @@ import hmac
 import socket
 import ssl
 import threading
+import time
 
 from common.protocol import PORT, recv_message, send_message
+from server.state import AgentRegistry
 
 
-def handle_client(raw_conn, addr, context, password):
-    """Obsługuje jednego agenta: TLS, logowanie, a potem już odbiór danych."""
+def handle_client(raw_conn, addr, context, password, registry):
+    """Obsługuje jednego agenta: TLS, logowanie, potem odbiór danych."""
     print(f"[+] Połączono: {addr[0]}")
     try:
         raw_conn.settimeout(5)
@@ -32,17 +34,27 @@ def handle_client(raw_conn, addr, context, password):
         while True:
             msg = recv_message(reader)
             if msg is None:
-                break
-            data = msg["data"]
-            print(
-                f"{data['hostname']} | CPU {data['cpu_percent']}% | "
-                f"RAM {data['ram_percent']}% | procesów: {len(data['processes'])}"
-            )
-    except (OSError, ValueError):
+                break  # agent się rozłączył
+            registry.update(msg["data"])
+    except (OSError, ValueError, KeyError):
         pass
     finally:
         conn.close()
         print(f"[-] Rozłączono: {addr[0]}")
+
+
+def print_status(registry):
+    """Co 5 sekund wypisuje stan wszystkich agentów (tymczasowo, do czasu GUI)."""
+    while True:
+        time.sleep(5)
+        agents = registry.snapshot()
+        if not agents:
+            continue
+        print("--- Stan agentów ---")
+        for a in agents:
+            d = a["data"]
+            status = "ONLINE " if a["online"] else "OFFLINE"
+            print(f"{status} | {a['hostname']} | CPU {d['cpu_percent']}% | RAM {d['ram_percent']}%")
 
 
 def main():
@@ -58,12 +70,15 @@ def main():
         print("Brak certyfikatu. Najpierw uruchom: python -m server.generate_cert")
         return
 
+    registry = AgentRegistry()
+    threading.Thread(target=print_status, args=(registry,), daemon=True).start()
+
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         server.bind(("0.0.0.0", PORT))
         server.listen()
         server.settimeout(1.0)
-        print(f"Serwer (TLS) nasłuchuje na porcie {PORT} (Ctrl+C aby zatrzymać).")
+        print(f"Serwer (TLS) nasłuchuje na porcie {PORT} (Ctrl+C aby zatrzymać)")
         try:
             while True:
                 try:
@@ -71,10 +86,12 @@ def main():
                 except socket.timeout:
                     continue
                 threading.Thread(
-                    target=handle_client, args=(conn, addr, context, args.password), daemon=True
+                    target=handle_client,
+                    args=(conn, addr, context, args.password, registry),
+                    daemon=True,
                 ).start()
         except KeyboardInterrupt:
-            print("Serwer został zatrzymany.")
+            print("Serwer zatrzymany.")
 
 
 if __name__ == "__main__":

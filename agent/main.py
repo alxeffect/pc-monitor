@@ -12,6 +12,7 @@ def main():
     parser.add_argument("--server", default="127.0.0.1", help="adres IP serwera")
     parser.add_argument("--password", required=True, help="hasło do serwera")
     parser.add_argument("--cert", default="certs/server.crt", help="certyfikat serwera")
+    parser.add_argument("--name", help="Własna nazwa komputera (do testów - na przykład 'dwóch urządzeń' na jednym PC).")
     args = parser.parse_args()
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -36,7 +37,10 @@ def main():
                         sock.settimeout(None)
                         print(f"Połączono z serwerem {args.server}:{PORT} (TLS)")
                         while True:
-                            send_message(sock, {"type": "stats", "data": collect_stats()})
+                            stats = collect_stats()
+                            if args.name:
+                                stats["hostname"] = args.name
+                            send_message(sock, {"type": "stats", "data": stats})
                             time.sleep(1)
             except OSError as e:
                 print(f"Brak połączenia ({e}). Ponawiam za 3 sekundy ....")
